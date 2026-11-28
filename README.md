@@ -91,3 +91,18 @@ not match, the fetch refuses to proceed.
 
 This repo's scripts and docs: MIT. SQLite itself is public domain;
 sqlite-vec is MIT/Apache-2.0 — see SQLITE_LICENSE.txt.
+
+## Command line for scripts and local AI
+
+Use the included SQLite shell rather than a separate wrapper. For a read-only
+query with JSON output and no prompt:
+
+```powershell
+.\dist\sqlite3.exe -batch -bail -readonly -safe -json "sample.sqlite" "SELECT name, type FROM sqlite_schema ORDER BY name LIMIT 20;"
+```
+
+Run `sqlite3 -help` for all options. The example opens an existing database
+without writes and uses safe mode, which also disables extension loading.
+Use only queries you intend to run; read-only access does not hide private
+database contents or limit how much work a query can do. Load the optional
+vector extension only from a trusted location in a separate, intentional session.
