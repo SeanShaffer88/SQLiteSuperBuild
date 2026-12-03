@@ -1,8 +1,11 @@
 /* Feature verification harness for the SQLite SuperBuild.
  *
- * Usage: test_superbuild <vec0-extension-path-or-empty> <tmp-db-path>
+ * Usage: test_superbuild <vec0-extension-path-or-empty> <tmp-db-path> [pins-file]
  * Every check prints PASS/FAIL; exit code = number of failures.
  * Claims verified here are the ONLY feature claims the README makes.
+ *
+ * The expected SQLite version is read from pins.txt (default: ./pins.txt)
+ * so a version bump only touches the pins, not this file.
  */
 #include "sqlite3.h"
 #include <math.h>
@@ -48,25 +51,95 @@ static int query_int_is(sqlite3 *db, const char *sql, long long want) {
     return ok;
 }
 
+/* Read SQLITE_VERSION=... from pins.txt. Returns 1 on success. */
+static int read_pinned_version(const char *path, char *buf, size_t cap) {
+    FILE *f = fopen(path, "r");
+    char line[512];
+    int ok = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof(line), f)) {
+        const char *v;
+        size_t n;
+        if (strncmp(line, "SQLITE_VERSION=", 15) != 0) continue;
+        v = line + 15;
+        n = strcspn(v, "\r\n");
+        if (n > 0 && n < cap) {
+            memcpy(buf, v, n);
+            buf[n] = '\0';
+            ok = 1;
+        }
+        break;
+    }
+    fclose(f);
+    return ok;
+}
+
+/* Check every SQLITE_* option in flags.txt against the library. This
+ * keeps the harness honest when flags are added or removed: the build
+ * and the test read the same list. Returns 1 on success. */
+static int check_compile_options(const char *path) {
+    FILE *f = fopen(path, "r");
+    char line[512];
+    int any = 0;
+    if (!f) {
+        printf("FAIL cannot open %s\n", path);
+        return 0;
+    }
+    while (fgets(line, sizeof(line), f)) {
+        char *s = line;
+        char *name;
+        char *eq;
+        size_t n;
+        while (*s == ' ' || *s == '\t') s++;
+        if (*s == '#' || *s == '\r' || *s == '\n' || *s == '\0') continue;
+        n = strcspn(s, "\r\n");
+        s[n] = '\0';
+        while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = '\0';
+        if (strncmp(s, "SQLITE_", 7) != 0) continue;
+        name = s + 7;
+        eq = strchr(name, '=');
+        if (eq) *eq = '\0';
+        if (*name == '\0') continue;
+        any = 1;
+        report(sqlite3_compileoption_used(name) != 0, name, "compile option present");
+    }
+    fclose(f);
+    if (!any) {
+        printf("FAIL no SQLITE_* options found in %s\n", path);
+        return 0;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     const char *vec_path = argc > 1 ? argv[1] : "";
     const char *tmp_db = argc > 2 ? argv[2] : "test_superbuild_tmp.db";
+    const char *pins_path = argc > 3 ? argv[3] : "pins.txt";
+    const char *flags_path = argc > 4 ? argv[4] : "flags.txt";
+    char pinned[64];
 
-    report(strcmp(sqlite3_libversion(), "3.54.1") == 0, "libversion", sqlite3_libversion());
-
-    /* Compile options actually compiled in */
-    const char *opts[] = {"ENABLE_FTS5", "ENABLE_FTS4", "ENABLE_RTREE", "ENABLE_GEOPOLY",
-                          "ENABLE_MATH_FUNCTIONS", "ENABLE_DBSTAT_VTAB",
-                          "ENABLE_COLUMN_METADATA", "ENABLE_SESSION", "THREADSAFE"};
-    for (size_t i = 0; i < sizeof(opts) / sizeof(opts[0]); i++) {
-        report(sqlite3_compileoption_used(opts[i]) != 0, opts[i], "compile option present");
+    if (!read_pinned_version(pins_path, pinned, sizeof(pinned))) {
+        printf("FAIL cannot read SQLITE_VERSION from %s\n", pins_path);
+        return 1;
     }
+    report(strcmp(sqlite3_libversion(), pinned) == 0, "libversion", sqlite3_libversion());
+
+    /* Compile options actually compiled in. Extension loading is
+     * deliberately not a compile-time default in this build; it is
+     * checked at runtime below and enabled only when needed. */
+    if (!check_compile_options(flags_path)) return 1;
 
     sqlite3 *db = NULL;
     if (sqlite3_open(":memory:", &db) != SQLITE_OK) {
         printf("FAIL cannot open :memory:\n");
         return 1;
     }
+
+    /* Drop-in security default: the C extension-loading API must be off
+     * until the caller explicitly opts in (stock SQLite behavior). */
+    int load_default = -1;
+    sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, -1, &load_default);
+    report(load_default == 0, "load_extension off by default", "stock security default");
 
     /* FTS5 */
     int fts5 = exec_ok(db, "CREATE VIRTUAL TABLE docs USING fts5(body)")

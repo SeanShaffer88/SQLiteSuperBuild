@@ -1,23 +1,25 @@
 # SuperBuild feature set — what's enabled, why, and how it's proven
 
-Base: **SQLite 3.54.1** official amalgamation (pinned in `pins.txt`,
-SHA-256 verified at fetch time). The build adds the compile-time options
+Base: **SQLite (version pinned in `pins.txt`)** official amalgamation
+(SHA-256 verified at fetch time). The build adds the compile-time options
 below — the ones most applications want and stock binary distributions
 most often leave out. Every row is verified by `test/test_superbuild.c`,
 which runs in CI on the built artifacts; a feature that fails its check
-fails the build.
+fails the build. The expected version and compile-option list are read
+from `pins.txt` and `flags.txt`, so a version bump or flag change does
+not require editing the harness.
 
 | Flag | What it gives you | Proven by |
 |---|---|---|
 | `SQLITE_ENABLE_FTS5` | FTS5 full-text search (porter/ranker, prefix queries) | MATCH query returns the right document |
-| `SQLITE_ENABLE_FTS4` + `FTS3_PARENTHESIS` | FTS4 tables + parenthesized FTS3/4 queries | compile-option check |
+| `SQLITE_ENABLE_FTS4` + `FTS3_PARENTHESIS` | FTS4 tables + parenthesized FTS3/4 queries | both compile options checked |
 | `SQLITE_ENABLE_RTREE` | R*Tree spatial index | range query over inserted rectangles |
 | `SQLITE_ENABLE_GEOPOLY` | polygon functions on top of RTREE | geopoly_area of a 10×10 square = 100 |
 | `SQLITE_ENABLE_MATH_FUNCTIONS` | sqrt, pow, sin/cos, log, pi(), degrees()… | sqrt(144)+pow(2,3) = 20; degrees(pi()) = 180 |
 | `SQLITE_ENABLE_DBSTAT_VTAB` | dbstat virtual table: per-table page usage (register with `CREATE VIRTUAL TABLE temp.st USING dbstat`) | row exists for a populated table |
 | `SQLITE_ENABLE_COLUMN_METADATA` | sqlite3_column_database/table/origin_name APIs | compile-option check |
-| `SQLITE_ENABLE_SESSION` + `PREUPDATE_HOOK` | sessions/changesets (sync, replication, undo capture) | a changeset is captured for an INSERT |
-| `SQLITE_ENABLE_LOAD_EXTENSION` | runtime-loadable extensions (needed for vec0) | vec0 loads and answers a KNN query |
+| `SQLITE_ENABLE_SESSION` + `PREUPDATE_HOOK` | sessions/changesets (sync, replication, undo capture) | both compile options checked + a changeset is captured for an INSERT |
+| Loadable extensions (runtime opt-in) | vec0 and other extensions via `sqlite3_load_extension()` | extension loading is off by default; the harness enables it explicitly and vec0 answers a KNN query |
 | `SQLITE_THREADSAFE=1` | serialized mode; safe multi-threaded use | compile-option check |
 
 Built-in and always present (no flag needed): JSON functions and the
