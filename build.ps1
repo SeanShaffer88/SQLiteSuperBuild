@@ -7,8 +7,10 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (-not (Test-Path vendor/src-sqlite/sqlite3.c)) { throw "run .\fetch.ps1 first" }
-$defs = Get-Content flags.txt | Where-Object { $_ -notmatch '^#' -and $_.Trim() -ne '' } |
-    ForEach-Object { "/D" + $_.Trim() }
+$flags = @(Get-Content flags.txt | Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' } |
+    ForEach-Object { $_.Trim() })
+if ($flags.Count -eq 0) { throw "flags.txt contains no build flags" }
+$defs = $flags | ForEach-Object { "/D" + $_ }
 Write-Host "flags: $($defs -join ' ')"
 New-Item -ItemType Directory -Force dist | Out-Null
 

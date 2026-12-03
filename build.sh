@@ -5,7 +5,10 @@ set -eu
 cd "$(dirname "$0")"
 [ -f vendor/src-sqlite/sqlite3.c ] || { echo "run ./fetch.sh first" >&2; exit 1; }
 CC=${CC:-cc}
-DEFS=$(grep -v '^#' flags.txt | grep -v '^$' | sed 's/^/-D/' | tr '\n' ' ')
+[ -f flags.txt ] || { echo "missing flags.txt" >&2; exit 1; }
+FLAGS=$(sed 's/\r$//' flags.txt | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' || true)
+[ -n "$FLAGS" ] || { echo "flags.txt contains no build flags" >&2; exit 1; }
+DEFS=$(printf '%s\n' "$FLAGS" | sed 's/^/-D/' | tr '\n' ' ')
 mkdir -p dist
 echo "flags: $DEFS"
 # shellcheck disable=SC2086
