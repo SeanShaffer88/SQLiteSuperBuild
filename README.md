@@ -26,7 +26,7 @@ Download the CI artifact (`sqlite-superbuild-windows-x64` or
 yourself:
 
 ```powershell
-./fetch.ps1    # downloads SQLite 3.54.1 + sqlite-vec 0.1.9, verifies SHA-256
+./fetch.ps1    # downloads the pinned SQLite + sqlite-vec, verifies SHA-256
 ./build.ps1    # needs a Visual Studio developer prompt (cl on PATH)
 # dist/: sqlite3.dll, sqlite3.lib, sqlite3.exe, vec0.dll
 ```
@@ -57,8 +57,8 @@ copies are stale.
 
 Full matrix with rationale in [docs/FEATURES.md](docs/FEATURES.md).
 Highlights: FTS5 + FTS4, RTREE + GEOPOLY, MATH_FUNCTIONS, DBSTAT_VTAB,
-SESSION + PREUPDATE_HOOK, COLUMN_METADATA, loadable extensions,
-THREADSAFE=1. JSON is in core. vec0 ships separately (opt-in):
+SESSION + PREUPDATE_HOOK, COLUMN_METADATA, runtime-loadable extensions
+(opt-in), THREADSAFE=1. JSON is in core. vec0 ships separately (opt-in):
 `SELECT load_extension('./vec0', 'sqlite3_vec_init');`
 
 **Drop-in rule:** no behavior-changing defaults versus stock SQLite —
@@ -67,11 +67,13 @@ identically.
 
 ## Verification
 
-`test/test_superbuild.c` is the contract: version pin, every compile
-option, and a live functional check per feature (FTS5 MATCH, JSON
-extract + `->>`, RTREE range query, geopoly_area, math functions,
-session changeset capture, dbstat on a file database, vec0 KNN). CI
-runs it against the built artifacts on Windows x64, Windows ARM64, and
+`test/test_superbuild.c` is the contract: the version and compile-option
+list read from `pins.txt` and `flags.txt`, plus a live functional check
+per feature (FTS5 MATCH, JSON extract + `->>`, RTREE range query,
+geopoly_area, math functions, session changeset capture, dbstat on a
+file database, vec0 KNN). It also checks that extension loading is off
+by default, preserving stock SQLite's security posture. CI runs it
+against the built artifacts on Windows x64, Windows ARM64, macOS, and
 Linux. The README claims nothing the harness does not check.
 
 The export lists are part of the contract too: CI regenerates

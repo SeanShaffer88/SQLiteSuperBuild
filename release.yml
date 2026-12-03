@@ -6,6 +6,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+permissions:
+  contents: read
 jobs:
   release:
     runs-on: ${{ matrix.runner }}
@@ -22,11 +24,11 @@ jobs:
             runner: windows-11-arm
             suffix: arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch pinned sources (SHA-256 verified)
         shell: pwsh
         run: ./fetch.ps1
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: ${{ matrix.arch }}
       - name: Build dll + shell + vec0 (${{ matrix.suffix }})
@@ -56,14 +58,15 @@ jobs:
         run: |
           cl /nologo /O2 /MD /DSQLITE_ENABLE_SESSION test/test_superbuild.c /I vendor/src-sqlite /Fe:test_sb.exe /link dist/sqlite3.lib
           $env:PATH = "$PWD/dist;$env:PATH"
-          ./test_sb.exe dist/vec0.dll test_sb_tmp.db
+          ./test_sb.exe dist/vec0.dll test_sb_tmp.db pins.txt flags.txt
           if ($LASTEXITCODE -ne 0) { throw "feature harness failed" }
       - name: Shell smoke (${{ matrix.suffix }})
         shell: pwsh
         run: |
+          $want = ((Get-Content pins.txt | Where-Object { $_ -match '^SQLITE_VERSION=' } | Select-Object -First 1) -replace '^SQLITE_VERSION=', '').Trim()
           $v = ./dist/sqlite3.exe --version
           Write-Host $v
-          if ($v -notmatch '^3\.54\.1 ') { throw "unexpected shell version: $v" }
+          if ($v -notmatch ('^' + [regex]::Escape($want) + ' ')) { throw "unexpected shell version: $v (expected $want)" }
       - name: Package zip
         shell: pwsh
         run: |
@@ -78,10 +81,11 @@ jobs:
           Copy-Item "sqlite3.def" $stage
           Copy-Item "vec0.def" $stage
           Copy-Item "vendor/src-sqlite/sqlite3.h" $stage
+          Copy-Item "vendor/src-sqlite/sqlite3ext.h" $stage
           Copy-Item LICENSE $stage
           Copy-Item SQLITE_LICENSE.txt $stage
           Copy-Item README.md $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "SQLiteSuperBuild-$ver-$suffix.zip"
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: "*.zip"

@@ -6,15 +6,17 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch pinned sources (SHA-256 verified)
         shell: pwsh
         run: ./fetch.ps1
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       - name: Build dll + shell + vec0
         shell: pwsh
         run: ./build.ps1
@@ -42,15 +44,16 @@ jobs:
         run: |
           cl /nologo /O2 /MD /DSQLITE_ENABLE_SESSION test/test_superbuild.c /I vendor/src-sqlite /Fe:test_sb.exe /link dist/sqlite3.lib
           $env:PATH = "$PWD/dist;$env:PATH"
-          ./test_sb.exe dist/vec0.dll test_sb_tmp.db
+          ./test_sb.exe dist/vec0.dll test_sb_tmp.db pins.txt flags.txt
           if ($LASTEXITCODE -ne 0) { throw "feature harness failed" }
       - name: Shell smoke
         shell: pwsh
         run: |
+          $want = ((Get-Content pins.txt | Where-Object { $_ -match '^SQLITE_VERSION=' } | Select-Object -First 1) -replace '^SQLITE_VERSION=', '').Trim()
           $v = ./dist/sqlite3.exe --version
           Write-Host $v
-          if ($v -notmatch '^3\.54\.1 ') { throw "unexpected shell version: $v" }
-      - uses: actions/upload-artifact@v4
+          if ($v -notmatch ('^' + [regex]::Escape($want) + ' ')) { throw "unexpected shell version: $v (expected $want)" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sqlite-superbuild-windows-x64
           path: |
@@ -63,11 +66,11 @@ jobs:
   windows-arm64:
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch pinned sources (SHA-256 verified)
         shell: pwsh
         run: ./fetch.ps1
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: arm64
       - name: Build dll + shell + vec0 (ARM64)
@@ -97,15 +100,16 @@ jobs:
         run: |
           cl /nologo /O2 /MD /DSQLITE_ENABLE_SESSION test/test_superbuild.c /I vendor/src-sqlite /Fe:test_sb.exe /link dist/sqlite3.lib
           $env:PATH = "$PWD/dist;$env:PATH"
-          ./test_sb.exe dist/vec0.dll test_sb_tmp.db
+          ./test_sb.exe dist/vec0.dll test_sb_tmp.db pins.txt flags.txt
           if ($LASTEXITCODE -ne 0) { throw "feature harness failed" }
       - name: Shell smoke (ARM64)
         shell: pwsh
         run: |
+          $want = ((Get-Content pins.txt | Where-Object { $_ -match '^SQLITE_VERSION=' } | Select-Object -First 1) -replace '^SQLITE_VERSION=', '').Trim()
           $v = ./dist/sqlite3.exe --version
           Write-Host $v
-          if ($v -notmatch '^3\.54\.1 ') { throw "unexpected shell version: $v" }
-      - uses: actions/upload-artifact@v4
+          if ($v -notmatch ('^' + [regex]::Escape($want) + ' ')) { throw "unexpected shell version: $v (expected $want)" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sqlite-superbuild-windows-arm64
           path: |
@@ -118,7 +122,12 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Root workflow copies are in sync
+        shell: bash
+        run: |
+          diff <(tail -n +4 .github/workflows/ci.yml) <(tail -n +4 ci.yml)
+          diff .github/workflows/release.yml release.yml
       - name: Fetch pinned sources (SHA-256 verified)
         run: sh ./fetch.sh
       - name: Build
@@ -139,9 +148,28 @@ jobs:
       - name: Feature harness
         run: |
           cc -O2 -DSQLITE_ENABLE_SESSION -I vendor/src-sqlite test/test_superbuild.c -o /tmp/test_sb -L dist -lsqlite3 -lm -lpthread
-          LD_LIBRARY_PATH=dist /tmp/test_sb dist/vec0.so /tmp/sb_tmp.db
+          LD_LIBRARY_PATH=dist /tmp/test_sb dist/vec0.so /tmp/sb_tmp.db pins.txt flags.txt
       - name: Shell smoke
         run: |
+          want=$(sed -n 's/^SQLITE_VERSION=//p' pins.txt)
           v=$(./dist/sqlite3 --version)
           echo "$v"
-          case "$v" in 3.54.1*) ;; *) echo "unexpected shell version: $v"; exit 1;; esac
+          case "$v" in "$want"*) ;; *) echo "unexpected shell version: $v (expected $want)"; exit 1;; esac
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch pinned sources (SHA-256 verified)
+        run: sh ./fetch.sh
+      - name: Build
+        run: sh ./build.sh
+      - name: Feature harness
+        run: |
+          cc -O2 -DSQLITE_ENABLE_SESSION -I vendor/src-sqlite test/test_superbuild.c -o /tmp/test_sb -L dist -lsqlite3 -lm -lpthread
+          DYLD_LIBRARY_PATH=dist /tmp/test_sb dist/vec0.so /tmp/sb_tmp.db pins.txt flags.txt
+      - name: Shell smoke
+        run: |
+          want=$(sed -n 's/^SQLITE_VERSION=//p' pins.txt)
+          v=$(./dist/sqlite3 --version)
+          echo "$v"
+          case "$v" in "$want"*) ;; *) echo "unexpected shell version: $v (expected $want)"; exit 1;; esac
