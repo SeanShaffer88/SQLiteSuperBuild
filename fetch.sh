@@ -10,7 +10,7 @@ fetch() {
     url="$1"; file="$2"; want="$3"
     if [ ! -f "vendor/$file" ]; then
         echo "downloading $url"
-        curl -fL --proto '=https' --tlsv1.2 "$url" -o "vendor/$file"
+        curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 "$url" -o "vendor/$file"
     fi
     if command -v sha256sum >/dev/null 2>&1; then
         got=$(sha256sum "vendor/$file" | awk '{print $1}')
